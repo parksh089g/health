@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import type { AiExerciseSuggestion, SetEntry } from '../db'
 import { bodyPartLabel, equipmentLabel } from '../lib/exercises'
@@ -14,10 +14,16 @@ import {
   weightName,
 } from '../lib/measure'
 import type { Recommendation } from '../lib/recommend'
-import { addSet, moveWorkoutExercise, removeWorkoutExercise, type WorkoutItem } from '../lib/workouts'
+import { objectParticle, offerUndo } from '../lib/undo'
+import {
+  addSet,
+  moveWorkoutExercise,
+  removeWorkoutExercise,
+  restoreWorkoutExercise,
+  type WorkoutItem,
+} from '../lib/workouts'
 import { AiSwapButton } from './AiSwapButton'
 import { CardTools } from './CardTools'
-import { Dialog } from './Dialog'
 import { ChevronRightIcon, PlusIcon } from './icons'
 import { RecommendationBar } from './RecommendationBar'
 import { SetRow } from './SetRow'
@@ -73,11 +79,16 @@ export function ExerciseCard({
   records = [],
   aiSuggestion,
 }: ExerciseCardProps) {
-  const [askRemove, setAskRemove] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
   const justMoved = useRef(false)
   const { we, exercise, sets, lastSets } = item
   const name = exercise?.name ?? '지워진 종목'
+  // 묻지 않고 바로 빼고, 잘못 뺐으면 화면 위의 "되돌리기"로 되살린다.
+  const remove = () => {
+    void removeWorkoutExercise(we.id).then((removal) => {
+      if (removal) offerUndo(`${name}${objectParticle(name)} 뺐습니다`, () => restoreWorkoutExercise(removal))
+    })
+  }
   const labels = setLabels(sets)
   const lastWorking = lastSets.filter((s) => !s.isWarmup)
   const target = mode === 'active' ? knownTarget(item) : null
@@ -130,7 +141,7 @@ export function ExerciseCard({
             )}
             <button
               type="button"
-              onClick={() => setAskRemove(true)}
+              onClick={remove}
               className="h-11 rounded-lg px-2.5 text-sm text-muted active:bg-surface-2"
             >
               빼기
@@ -237,18 +248,6 @@ export function ExerciseCard({
         {/* AI 대체 종목 추천. 지금 하는 운동에서만 쓴다(지난 운동을 적을 때는 필요 없다). */}
         {mode === 'active' && live && <AiSwapButton item={item} />}
       </div>
-
-      <Dialog
-        open={askRemove}
-        title={`${name} 빼기`}
-        onClose={() => setAskRemove(false)}
-        actions={[
-          { label: '빼기', tone: 'danger', onClick: () => void removeWorkoutExercise(we.id) },
-          { label: '취소', onClick: () => setAskRemove(false) },
-        ]}
-      >
-        이 종목과 입력한 세트가 이 운동에서 지워집니다.
-      </Dialog>
     </section>
   )
 }

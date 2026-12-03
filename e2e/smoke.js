@@ -176,12 +176,16 @@ export async function run(phone) {
   await visible(bench.getByLabel('2세트 무게', { exact: true }), '남은 세트 번호가 당겨짐')
 
   // 케틀벨 스윙은 빼기
+  // 묻지 않고 바로 빼고, 화면 위에 되돌리기가 잠깐 뜬다.
   await card('케틀벨 스윙').getByRole('button', { name: '빼기' }).tap()
-  const removeDialog = page.getByRole('dialog', { name: '케틀벨 스윙 빼기' })
-  await visible(removeDialog, '빼기 확인 창')
-  await shot('06-workout-remove-dialog')
-  await removeDialog.getByRole('button', { name: '빼기' }).tap()
   await hidden(card('케틀벨 스윙'), '종목이 빠짐')
+  const undoToast = page.getByRole('status', { name: '되돌리기 알림' })
+  await visible(undoToast.getByText('케틀벨 스윙을 뺐습니다'), '되돌리기 알림이 뜸')
+  await shot('06-workout-remove-undo')
+  await undoToast.getByRole('button', { name: '되돌리기' }).tap()
+  await visible(card('케틀벨 스윙'), '되돌리기로 종목이 돌아옴')
+  await card('케틀벨 스윙').getByRole('button', { name: '빼기' }).tap()
+  await hidden(card('케틀벨 스윙'), '다시 빼면 빠짐')
   await page.evaluate(() => window.scrollTo(0, 0))
   await noOverflow('운동 중')
   await shot('07-workout-filled')

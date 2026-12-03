@@ -29,6 +29,7 @@ import {
   withSupersetIds,
 } from '../lib/supersets'
 import { useGoBack } from '../lib/useGoBack'
+import { loadExerciseFrequency } from '../lib/workouts'
 
 /** 루틴 만들기와 고치기. 주소의 id가 new면 새 루틴. */
 export default function RoutineEditor() {
@@ -478,6 +479,7 @@ interface RoutinePickerProps {
 /** 루틴에 넣을 종목 고르기. 운동의 종목 선택 화면과 같은 목록을 쓴다. */
 function RoutinePicker({ exercises, inRoutine, onClose, onAdd }: RoutinePickerProps) {
   const [selected, setSelected] = useState<string[]>([])
+  const usage = useLiveQuery(() => loadExerciseFrequency(), [])
   return (
     <>
       <PageHeader title="종목 선택" onBack={onClose} />
@@ -485,6 +487,7 @@ function RoutinePicker({ exercises, inRoutine, onClose, onAdd }: RoutinePickerPr
         <ExercisePickerList
           exercises={exercises}
           addedIds={inRoutine}
+          usage={usage}
           selected={selected}
           onToggle={(exerciseId) =>
             setSelected((cur) => (cur.includes(exerciseId) ? cur.filter((x) => x !== exerciseId) : [...cur, exerciseId]))

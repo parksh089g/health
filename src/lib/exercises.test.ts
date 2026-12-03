@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { db } from '../db'
+import { db, type Exercise } from '../db'
 import { SEED_EXERCISES } from '../seed'
 import {
+  splitFrequent,
   EXERCISE_NOTE_MAX,
   addCustomExercise,
   ensureSeedExercises,
@@ -475,5 +476,35 @@ describe('종목 메모', () => {
 
   it('없는 종목은 오류', async () => {
     await expect(updateExerciseNote('nope', '메모')).rejects.toThrow('종목을 찾을 수 없습니다.')
+  })
+})
+
+describe('자주 한 종목 나누기', () => {
+  const ex = (id: string, name: string): Exercise => ({
+    id,
+    name,
+    bodyPart: 'chest',
+    equipment: 'barbell',
+    isCustom: false,
+    createdAt: 0,
+  })
+  const list = [ex('a', '가'), ex('b', '나'), ex('c', '다'), ex('d', '라')]
+
+  it('많이 한 순, 같으면 최근 순으로 위에 두고, 나머지는 받은 순서 그대로', () => {
+    const usage = new Map([
+      ['c', { count: 2, lastAt: 10 }],
+      ['b', { count: 2, lastAt: 20 }],
+      ['d', { count: 5, lastAt: 1 }],
+    ])
+    const { frequent, rest } = splitFrequent([...list], usage)
+    expect(frequent.map((e) => e.id)).toEqual(['d', 'b', 'c'])
+    expect(rest.map((e) => e.id)).toEqual(['a'])
+  })
+
+  it('개수를 넘으면 자른 나머지는 아래 목록으로 간다', () => {
+    const usage = new Map(list.map((e, i) => [e.id, { count: i + 1, lastAt: 0 }]))
+    const { frequent, rest } = splitFrequent([...list], usage, 2)
+    expect(frequent.map((e) => e.id)).toEqual(['d', 'c'])
+    expect(rest.map((e) => e.id)).toEqual(['a', 'b'])
   })
 })

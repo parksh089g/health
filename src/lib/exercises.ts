@@ -377,3 +377,35 @@ export async function updateExerciseNote(exerciseId: string, note: string): Prom
   const updated = await db.exercises.update(exerciseId, { note: text === '' ? null : text })
   if (updated === 0 && !(await db.exercises.get(exerciseId))) throw new Error('종목을 찾을 수 없습니다.')
 }
+
+/** 종목을 얼마나 자주, 언제 마지막으로 했는지. 종목 선택에서 자주 한 종목을 위로 올릴 때 쓴다. */
+export interface ExerciseFrequency {
+  /** 최근 기간 안에 이 종목을 한 운동 수 */
+  count: number
+  /** 마지막으로 한 운동의 시작 시각 */
+  lastAt: number
+}
+
+/** 종목 선택 맨 위 "자주 한 종목"에 올리는 최대 개수 */
+export const FREQUENT_LIMIT = 8
+
+/**
+ * 종목 목록을 "자주 한 종목"과 나머지로 나눈다. 자주 한 종목은 횟수가 많은 순, 같으면 최근에 한 순이고
+ * FREQUENT_LIMIT개까지다. 나머지는 받은 순서(이름순)를 그대로 둔다. 한 번도 안 한 종목은 자주 한 종목에 들지 않는다.
+ */
+export function splitFrequent(
+  exercises: Exercise[],
+  usage: ReadonlyMap<string, ExerciseFrequency>,
+  limit: number = FREQUENT_LIMIT,
+): { frequent: Exercise[]; rest: Exercise[] } {
+  const frequent = exercises
+    .filter((e) => (usage.get(e.id)?.count ?? 0) > 0)
+    .sort((a, b) => {
+      const ua = usage.get(a.id)!
+      const ub = usage.get(b.id)!
+      return ub.count - ua.count || ub.lastAt - ua.lastAt
+    })
+    .slice(0, limit)
+  const top = new Set(frequent.map((e) => e.id))
+  return { frequent, rest: exercises.filter((e) => !top.has(e.id)) }
+}

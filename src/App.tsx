@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { TabBar } from './components/TabBar'
+import { UndoToast } from './components/UndoToast'
 import { useAutoSync } from './lib/sync/useAutoSync'
 import BodyWeightLog from './pages/BodyWeightLog'
 import ExercisePicker from './pages/ExercisePicker'
@@ -52,6 +53,7 @@ export default function App() {
       {/* 해시 주소(#/history)를 써서 어떤 정적 호스팅에 올려도 별도 설정 없이 동작한다. */}
       <HashRouter>
         <ScrollToTop />
+        <UndoToast />
         <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
           <Suspense fallback={null}>
             <Routes>

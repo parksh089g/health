@@ -1,4 +1,5 @@
 import { db, type Exercise, type SetEntry, type Workout, type WorkoutExercise } from '../db'
+import type { ExerciseFrequency } from './exercises'
 import { startOfWeek, toDateKey } from './format'
 import { newId } from './id'
 import { isCardio, isSetEntered, isTimed, setSeconds, usesAssist } from './measure'
@@ -286,13 +287,62 @@ export async function addExercisesToWorkout(workoutId: string, exerciseIds: stri
   })
 }
 
-/** 운동에서 종목과 그 세트를 뺀다. 슈퍼세트에 종목이 하나만 남으면 그 묶음은 풀린다. */
-export async function removeWorkoutExercise(workoutExerciseId: string): Promise<void> {
-  await db.transaction('rw', db.workoutExercises, db.sets, async () => {
+/** 종목을 뺀 뒤 되돌릴 때 쓰는 것: 뺀 종목과 그 세트, 빼기 전 운동의 종목 순서와 슈퍼세트 묶음 */
+export interface WorkoutExerciseRemoval {
+  we: WorkoutExercise
+  sets: SetEntry[]
+  layout: Pick<WorkoutExercise, 'id' | 'order' | 'supersetId'>[]
+}
+
+/**
+ * 운동에서 종목과 그 세트를 뺀다. 슈퍼세트에 종목이 하나만 남으면 그 묶음은 풀린다.
+ * 되돌리기(restoreWorkoutExercise)에 쓸 것을 돌려준다. 이미 없는 종목이면 null.
+ */
+export async function removeWorkoutExercise(workoutExerciseId: string): Promise<WorkoutExerciseRemoval | null> {
+  return db.transaction('rw', db.workoutExercises, db.sets, async () => {
     const we = await db.workoutExercises.get(workoutExerciseId)
+    if (!we) return null
+    const layout = (await db.workoutExercises.where('workoutId').equals(we.workoutId).toArray()).map((x) => ({
+      id: x.id,
+      order: x.order,
+      supersetId: x.supersetId ?? null,
+    }))
+    const sets = await db.sets.where('workoutExerciseId').equals(workoutExerciseId).toArray()
     await db.sets.where('workoutExerciseId').equals(workoutExerciseId).delete()
     await db.workoutExercises.delete(workoutExerciseId)
-    if (we) await cleanWorkoutSupersets(we.workoutId)
+    await cleanWorkoutSupersets(we.workoutId)
+    return { we, sets, layout }
+  })
+}
+
+/**
+ * 뺀 종목을 세트와 함께 제자리로 되돌린다. 빼기 전의 순서와 슈퍼세트 묶음도 되살린다(그사이 더한 종목은 맨 뒤로 간다).
+ * 운동이 그사이 지워졌으면 아무것도 하지 않고 false를 돌려준다.
+ */
+export async function restoreWorkoutExercise(removal: WorkoutExerciseRemoval): Promise<boolean> {
+  return db.transaction('rw', db.workouts, db.workoutExercises, db.sets, async () => {
+    if (!(await db.workouts.get(removal.we.workoutId))) return false
+    await db.workoutExercises.put(removal.we)
+    await db.sets.bulkPut(removal.sets)
+    const before = new Map(removal.layout.map((x) => [x.id, x]))
+    const list = await db.workoutExercises.where('workoutId').equals(removal.we.workoutId).toArray()
+    // 빼기 전에 있던 종목은 그때 순서대로, 그 뒤에 더한 종목은 지금 순서대로 그 뒤에 둔다.
+    const sorted = [...list].sort((a, b) => {
+      const oa = before.get(a.id)?.order
+      const ob = before.get(b.id)?.order
+      if (oa !== undefined && ob !== undefined) return oa - ob
+      if (oa !== undefined) return -1
+      if (ob !== undefined) return 1
+      return a.order - b.order
+    })
+    await db.workoutExercises.bulkUpdate(
+      sorted.map((x, i) => ({
+        key: x.id,
+        changes: { order: i, supersetId: before.has(x.id) ? before.get(x.id)!.supersetId : (x.supersetId ?? null) },
+      })),
+    )
+    await cleanWorkoutSupersets(removal.we.workoutId)
+    return true
   })
 }
 
@@ -343,15 +393,49 @@ export async function addSet(workoutExerciseId: string, opts: { done?: boolean }
   })
 }
 
-/** 세트 하나를 지우고, 남은 세트의 순서를 0부터 빈틈없이 다시 매긴다. 어느 세트든 지울 수 있다. */
-export async function removeSet(setId: string): Promise<void> {
-  await db.transaction('rw', db.sets, async () => {
+/** 세트를 지운 뒤 되돌릴 때 쓰는 것: 지운 세트와, 지우기 전 같은 종목 세트들의 순서 */
+export interface SetRemoval {
+  set: SetEntry
+  orders: Pick<SetEntry, 'id' | 'order'>[]
+}
+
+/**
+ * 세트 하나를 지우고, 남은 세트의 순서를 0부터 빈틈없이 다시 매긴다. 어느 세트든 지울 수 있다.
+ * 되돌리기(restoreSet)에 쓸 것을 돌려준다. 이미 없는 세트면 null.
+ */
+export async function removeSet(setId: string): Promise<SetRemoval | null> {
+  return db.transaction('rw', db.sets, async () => {
     const set = await db.sets.get(setId)
-    if (!set) return
+    if (!set) return null
+    const all = await db.sets.where('workoutExerciseId').equals(set.workoutExerciseId).toArray()
     await db.sets.delete(setId)
     const rest = await db.sets.where('workoutExerciseId').equals(set.workoutExerciseId).sortBy('order')
     const changed = rest.flatMap((s, i) => (s.order === i ? [] : [{ key: s.id, changes: { order: i } }]))
     await db.sets.bulkUpdate(changed)
+    return { set, orders: all.map((s) => ({ id: s.id, order: s.order })) }
+  })
+}
+
+/**
+ * 지운 세트를 제자리로 되돌린다. 그사이 고친 다른 세트의 값은 그대로 두고 순서만 지우기 전으로 맞춘다
+ * (그사이 더한 세트는 맨 뒤로 간다). 종목이 그사이 빠졌으면 아무것도 하지 않고 false를 돌려준다.
+ */
+export async function restoreSet(removal: SetRemoval): Promise<boolean> {
+  return db.transaction('rw', db.workoutExercises, db.sets, async () => {
+    if (!(await db.workoutExercises.get(removal.set.workoutExerciseId))) return false
+    await db.sets.put(removal.set)
+    const before = new Map(removal.orders.map((x) => [x.id, x.order]))
+    const list = await db.sets.where('workoutExerciseId').equals(removal.set.workoutExerciseId).toArray()
+    const sorted = [...list].sort((a, b) => {
+      const oa = before.get(a.id)
+      const ob = before.get(b.id)
+      if (oa !== undefined && ob !== undefined) return oa - ob
+      if (oa !== undefined) return -1
+      if (ob !== undefined) return 1
+      return a.order - b.order
+    })
+    await db.sets.bulkUpdate(sorted.flatMap((x, i) => (x.order === i ? [] : [{ key: x.id, changes: { order: i } }])))
+    return true
   })
 }
 
@@ -364,6 +448,30 @@ export async function updateSet(
 ): Promise<void> {
   const invalidRpe = patch.rpe !== undefined && patch.rpe !== null && !isValidRpe(patch.rpe)
   await db.sets.update(id, invalidRpe ? { ...patch, rpe: null } : patch)
+}
+
+/**
+ * 한 세트의 무게나 횟수를 from에서 to로 고친 뒤, 그 아래에서 아직 하지 않은 본 세트 중 값이 from과 같은 세트도 to로 맞춘다.
+ * "75kg × 3세트"에서 1세트를 80으로 올리면 2, 3세트도 80이 된다. 값이 다른 세트(피라미드의 가벼운 세트 등)와
+ * 이미 완료한 세트, 웜업 세트는 건드리지 않는다. 고친 세트가 웜업이거나, 비어 있던 칸을 채운 것(from이 null)이면
+ * 아무것도 하지 않는다(맨몸 세트처럼 일부러 비워 둔 칸을 채우지 않게). 바꾼 세트 수를 돌려준다.
+ */
+export async function fillFollowingSets(
+  setId: string,
+  field: 'weightKg' | 'reps',
+  from: number | null,
+  to: number | null,
+): Promise<number> {
+  return db.transaction('rw', db.sets, async () => {
+    const set = await db.sets.get(setId)
+    if (!set || set.isWarmup || from === null || from === to) return 0
+    const siblings = await db.sets.where('workoutExerciseId').equals(set.workoutExerciseId).toArray()
+    const targets = siblings.filter(
+      (s) => s.order > set.order && !s.isDone && !s.isWarmup && (s[field] ?? null) === from,
+    )
+    for (const s of targets) await db.sets.update(s.id, { [field]: to })
+    return targets.length
+  })
 }
 
 /**
@@ -557,4 +665,30 @@ export function daysWorkedThisWeek(workouts: Pick<Workout, 'startedAt' | 'endedA
 export function countThisWeek(workouts: Pick<Workout, 'startedAt' | 'endedAt'>[], now: number = Date.now()): number {
   const start = startOfWeek(now).getTime()
   return workouts.filter((w) => w.endedAt !== null && startOfWeek(w.startedAt).getTime() === start).length
+}
+
+/** 자주 한 종목을 셀 기간(일) */
+export const USAGE_WINDOW_DAYS = 56
+
+/**
+ * 끝낸 운동에서 종목마다 최근 USAGE_WINDOW_DAYS일 동안 한 운동 수와 마지막으로 한 시각을 센다.
+ * 한 운동에 같은 종목이 두 번 들어 있어도 한 번으로 센다.
+ */
+export async function loadExerciseFrequency(now: number = Date.now()): Promise<Map<string, ExerciseFrequency>> {
+  const since = now - USAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000
+  const workouts = await db.workouts.where('startedAt').aboveOrEqual(since).toArray()
+  const finished = new Map(workouts.filter((w) => w.endedAt !== null).map((w) => [w.id, w.startedAt]))
+  const usage = new Map<string, ExerciseFrequency>()
+  if (finished.size === 0) return usage
+  const seen = new Set<string>()
+  const items = await db.workoutExercises.where('workoutId').anyOf([...finished.keys()]).toArray()
+  for (const we of items) {
+    const key = `${we.workoutId}:${we.exerciseId}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const startedAt = finished.get(we.workoutId)!
+    const cur = usage.get(we.exerciseId)
+    usage.set(we.exerciseId, { count: (cur?.count ?? 0) + 1, lastAt: Math.max(cur?.lastAt ?? 0, startedAt) })
+  }
+  return usage
 }

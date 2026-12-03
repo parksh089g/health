@@ -24,6 +24,7 @@ import * as assistedMachines from './assisted-machines.js'
 import * as pastWorkout from './past-workout.js'
 import * as bodyBackup from './body-backup.js'
 import * as cardioStopwatch from './cardio-stopwatch.js'
+import * as convenience from './convenience.js'
 import * as exercisesRest from './exercises-rest.js'
 import { createChecks } from './lib/checks.js'
 import { openPhone } from './lib/phone.js'
@@ -54,6 +55,7 @@ const SCENARIOS = {
   'assisted-machines': assistedMachines,
   'past-workout': pastWorkout,
   ask,
+  convenience,
 }
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))

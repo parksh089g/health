@@ -11,7 +11,14 @@ import { formatClock, formatDay } from '../lib/format'
 import { loadRoutineViews, summarizeNames, type RoutineView } from '../lib/routines'
 import { useNow } from '../lib/useNow'
 import { useStartRoutine } from '../lib/useStartRoutine'
-import { getActiveWorkout, isPastWorkout, loadWorkoutDetail, loadWorkoutSummaries, startWorkout } from '../lib/workouts'
+import {
+  getActiveWorkout,
+  isPastWorkout,
+  loadWorkoutDetail,
+  loadWorkoutSummaries,
+  repeatWorkout,
+  startWorkout,
+} from '../lib/workouts'
 
 export default function Home() {
   const navigate = useNavigate()
@@ -25,10 +32,23 @@ export default function Home() {
   }, [])
   const routineStart = useStartRoutine()
   const [pastOpen, setPastOpen] = useState(false)
+  const [repeating, setRepeating] = useState(false)
 
   const start = async () => {
     const id = await startWorkout()
     navigate(`/workout/${id}`)
+  }
+
+  // 최근 운동의 "다시": 같은 종목(지난번 무게와 횟수가 채워진 채로)으로 바로 시작한다.
+  const repeat = async (workoutId: string) => {
+    if (repeating) return
+    setRepeating(true)
+    try {
+      const result = await repeatWorkout(workoutId)
+      navigate(`/workout/${result.id}`)
+    } finally {
+      setRepeating(false)
+    }
   }
 
   const active = data?.activeDetail ?? null
@@ -114,7 +134,13 @@ export default function Home() {
         ) : (
           <div className="mt-3 grid gap-2">
             {summaries.slice(0, 3).map((s) => (
-              <WorkoutSummaryRow key={s.workout.id} summary={s} />
+              <WorkoutSummaryRow
+                key={s.workout.id}
+                summary={s}
+                // 진행 중인 운동이 있으면 새로 시작할 수 없으니(한 번에 하나) "다시"를 감춘다.
+                onRepeat={data !== undefined && !active ? () => void repeat(s.workout.id) : undefined}
+                repeatDisabled={repeating}
+              />
             ))}
           </div>
         )}

@@ -8,18 +8,22 @@ import {
   countThisWeek,
   daysWorkedThisWeek,
   deleteWorkout,
+  fillFollowingSets,
   finishWorkout,
   getActiveWorkout,
   getLastSets,
   loadWorkoutDetail,
   loadWorkoutSummaries,
   isValidRpe,
+  loadExerciseFrequency,
   markEnteredSetsDone,
   moveWorkoutExercise,
   prefillTemplate,
   removeSet,
   removeWorkoutExercise,
   repeatWorkout,
+  restoreSet,
+  restoreWorkoutExercise,
   setVolume,
   startWorkout,
   totalVolume,
@@ -511,5 +515,117 @@ describe('요약 값', () => {
     ]
     expect(countThisWeek(workouts, now)).toBe(3)
     expect(daysWorkedThisWeek(workouts, now)).toEqual([true, true, false, false, false, false, false])
+  })
+})
+
+describe('지운 것 되돌리기', () => {
+  it('지운 세트를 제자리로 되돌린다(값과 완료 표시, 순서 그대로)', async () => {
+    const id = await startWorkout()
+    await addExercisesToWorkout(id, [SQUAT])
+    const [a, b, c] = await setsOf(id, SQUAT)
+    await updateSet(b.id, { weightKg: 100, reps: 5, isDone: true, rpe: 8 })
+    const removal = await removeSet(b.id)
+    expect(removal).not.toBeNull()
+    expect((await setsOf(id, SQUAT)).map((s) => s.id)).toEqual([a.id, c.id])
+
+    // 그사이 다른 세트를 고쳐도 그 값은 남는다.
+    await updateSet(c.id, { weightKg: 80 })
+    expect(await restoreSet(removal!)).toBe(true)
+    const after = await setsOf(id, SQUAT)
+    expect(after.map((s) => [s.id, s.order])).toEqual([
+      [a.id, 0],
+      [b.id, 1],
+      [c.id, 2],
+    ])
+    expect(after[1]).toMatchObject({ weightKg: 100, reps: 5, isDone: true, rpe: 8 })
+    expect(after[2].weightKg).toBe(80)
+  })
+
+  it('없는 세트를 지우면 null, 종목이 빠진 뒤에는 세트를 되돌리지 않는다', async () => {
+    const id = await startWorkout()
+    await addExercisesToWorkout(id, [SQUAT])
+    const [a] = await setsOf(id, SQUAT)
+    const removal = await removeSet(a.id)
+    expect(await removeSet(a.id)).toBeNull()
+    await removeWorkoutExercise(a.workoutExerciseId)
+    expect(await restoreSet(removal!)).toBe(false)
+    expect(await db.sets.get(a.id)).toBeUndefined()
+  })
+
+  it('뺀 종목을 세트와 함께 원래 자리로 되돌린다', async () => {
+    const id = await startWorkout()
+    await addExercisesToWorkout(id, [SQUAT, BENCH, ROW])
+    const benchSets = await setsOf(id, BENCH)
+    await updateSet(benchSets[0].id, { weightKg: 60, reps: 8, isDone: true })
+    const removal = await removeWorkoutExercise(benchSets[0].workoutExerciseId)
+    expect((await loadWorkoutDetail(id))?.items.map((i) => i.we.exerciseId)).toEqual([SQUAT, ROW])
+
+    expect(await restoreWorkoutExercise(removal!)).toBe(true)
+    const detail = await loadWorkoutDetail(id)
+    expect(detail?.items.map((i) => i.we.exerciseId)).toEqual([SQUAT, BENCH, ROW])
+    expect(detail?.items.map((i) => i.we.order)).toEqual([0, 1, 2])
+    expect((await setsOf(id, BENCH)).map((s) => [s.weightKg, s.reps, s.isDone])).toEqual(
+      benchSets.map((s, i) => (i === 0 ? [60, 8, true] : [s.weightKg, s.reps, false])),
+    )
+  })
+
+  it('운동이 지워졌으면 종목을 되돌리지 않는다', async () => {
+    const id = await startWorkout()
+    await addExercisesToWorkout(id, [SQUAT])
+    const [a] = await setsOf(id, SQUAT)
+    const removal = await removeWorkoutExercise(a.workoutExerciseId)
+    await deleteWorkout(id)
+    expect(await restoreWorkoutExercise(removal!)).toBe(false)
+    expect(await db.workoutExercises.count()).toBe(0)
+  })
+})
+
+describe('아래 세트 같이 바꾸기', () => {
+  it('고친 세트 아래의 안 한 본 세트 중 값이 같던 것만 바꾼다', async () => {
+    const id = await startWorkout()
+    await addExercisesToWorkout(id, [SQUAT])
+    const weId = (await setsOf(id, SQUAT))[0].workoutExerciseId
+    await addSet(weId)
+    await addSet(weId)
+    const [w, a, b, c, d] = await setsOf(id, SQUAT)
+    await updateSet(w.id, { weightKg: 40, reps: 10, isWarmup: true })
+    await updateSet(a.id, { weightKg: 80, reps: 8 }) // 75 → 80으로 고친 것
+    await updateSet(b.id, { weightKg: 75, reps: 8 })
+    await updateSet(c.id, { weightKg: 75, reps: 8, isDone: true })
+    await updateSet(d.id, { weightKg: 70, reps: 10 })
+
+    expect(await fillFollowingSets(a.id, 'weightKg', 75, 80)).toBe(1)
+    expect((await setsOf(id, SQUAT)).map((s) => s.weightKg)).toEqual([40, 80, 80, 75, 70])
+
+    // 웜업 세트를 고치면 아무것도 바꾸지 않는다.
+    expect(await fillFollowingSets(w.id, 'weightKg', 40, 50)).toBe(0)
+    // 횟수도 같은 규칙
+    expect(await fillFollowingSets(a.id, 'reps', 8, 6)).toBe(1)
+    expect((await setsOf(id, SQUAT)).map((s) => s.reps)).toEqual([10, 8, 6, 8, 10])
+  })
+
+  it('비어 있던 칸을 채운 것은 아래로 번지지 않는다(일부러 비워 둔 맨몸 세트 등)', async () => {
+    const id = await startWorkout()
+    await addExercisesToWorkout(id, [SQUAT])
+    const [a] = await setsOf(id, SQUAT)
+    await updateSet(a.id, { weightKg: 60 })
+    expect(await fillFollowingSets(a.id, 'weightKg', null, 60)).toBe(0)
+    expect((await setsOf(id, SQUAT)).map((s) => s.weightKg)).toEqual([60, null, null])
+  })
+})
+
+describe('자주 한 종목', () => {
+  it('최근 8주 동안 끝낸 운동에서 종목마다 한 횟수와 마지막 시각을 센다', async () => {
+    const now = Date.UTC(2026, 11, 3)
+    const day = 86_400_000
+    await recordWorkout(now - 2 * day, SQUAT, [[100, 5]])
+    await recordWorkout(now - 5 * day, SQUAT, [[100, 5]])
+    await recordWorkout(now - 3 * day, BENCH, [[60, 8]])
+    await recordWorkout(now - 100 * day, ROW, [[60, 8]]) // 기간 밖
+    await startWorkout(now) // 진행 중인 운동은 세지 않는다
+    const usage = await loadExerciseFrequency(now)
+    expect(usage.get(SQUAT)).toEqual({ count: 2, lastAt: now - 2 * day })
+    expect(usage.get(BENCH)).toEqual({ count: 1, lastAt: now - 3 * day })
+    expect(usage.has(ROW)).toBe(false)
   })
 })
