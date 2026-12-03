@@ -2,8 +2,8 @@ import { useRef, useState } from 'react'
 import type { SetEntry } from '../db'
 import { formatKg } from '../lib/format'
 import { isSetEntered, minutesToSeconds, secondsToMinutes, type CardioMetric, type Measure } from '../lib/measure'
-import { completeSet, removeSet, updateSet } from '../lib/workouts'
-import { Dialog } from './Dialog'
+import { offerUndo } from '../lib/undo'
+import { completeSet, fillFollowingSets, removeSet, restoreSet, updateSet } from '../lib/workouts'
 import { CheckIcon } from './icons'
 import { NumberField } from './NumberField'
 import { PrBadge } from './PrBadge'
@@ -45,8 +45,9 @@ export function SetRow({
 }: SetRowProps) {
   // 횟수 칸(시간 종목과 유산소 종목이면 시간 칸)
   const amountRef = useRef<HTMLInputElement>(null)
+  // 유산소의 거리나 층수 칸
+  const metricRef = useRef<HTMLInputElement>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [askDelete, setAskDelete] = useState(false)
   const done = mode === 'active' && set.isDone
   const rpe = set.rpe ?? null
   const timed = measure !== 'reps'
@@ -61,11 +62,12 @@ export function SetRow({
     setSheetOpen(true)
   }
 
-  // 완료한 세트는 기록이라 한 번 더 묻고, 아직 하지 않은 세트는 바로 지운다.
+  // 묻지 않고 바로 지우고, 잘못 지웠으면 화면 위의 "되돌리기"로 되살린다.
   const requestDelete = () => {
     setSheetOpen(false)
-    if (set.isDone) setAskDelete(true)
-    else void removeSet(set.id)
+    void removeSet(set.id).then((removal) => {
+      if (removal) offerUndo(`${setName}를 지웠습니다`, () => restoreSet(removal))
+    })
   }
 
   /** 완료로 바뀐 뒤: 휴식 타이머가 가려지지 않게 키보드를 내리고 바깥에 알린다. */
@@ -91,6 +93,26 @@ export function SetRow({
       if (ok) afterDone()
     })
   }
+
+  /**
+   * 키보드로 세트를 마친다(마지막 칸에서 Enter). 칸을 먼저 떠나 입력을 확정하고, 이미 완료면 그대로 둔다.
+   * 지난 기록 수정(history)에는 완료 체크가 없으니 칸만 떠난다.
+   */
+  const completeFromKeyboard = () => {
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+    if (mode !== 'active' || set.isDone) return
+    if (isSetEntered(set)) {
+      void updateSet(set.id, { isDone: true })
+      afterDone()
+      return
+    }
+    // 방금 친 값이 아직 화면까지 돌아오지 않았을 수 있으니 저장된 값으로 확인한다.
+    void completeSet(set.id).then((ok) => {
+      if (ok) afterDone()
+    })
+  }
+  // 마지막 칸의 Enter: 운동 중이면 세트 완료, 지난 기록이면 키보드만 내린다.
+  const lastEnter = mode === 'active' ? completeFromKeyboard : undefined
 
   const changeAmount = (value: number | null) => {
     // 유산소의 시간 칸은 분으로 적고 초로 저장한다(12.5분 → 750초).
@@ -145,6 +167,9 @@ export function SetRow({
               value={typeof set.durationSec === 'number' ? secondsToMinutes(set.durationSec) : null}
               onChange={changeAmount}
               inputRef={amountRef}
+              enterHint={cardioMetric === null ? 'done' : 'next'}
+              // 다음 칸으로 옮기면 지금 칸은 저절로 떠나 입력이 확정된다.
+              onEnter={cardioMetric === null ? lastEnter : () => metricRef.current?.focus()}
               dimmed={done}
             />
           </div>
@@ -155,6 +180,8 @@ export function SetRow({
               ariaLabel={`${label}세트 거리`}
               value={set.distanceKm ?? null}
               onChange={(distanceKm) => void updateSet(set.id, { distanceKm })}
+              inputRef={metricRef}
+              onEnter={lastEnter}
               dimmed={done}
             />
           )}
@@ -165,6 +192,8 @@ export function SetRow({
               ariaLabel={`${label}세트 층수`}
               value={set.floors ?? null}
               onChange={(floors) => void updateSet(set.id, { floors })}
+              inputRef={metricRef}
+              onEnter={lastEnter}
               dimmed={done}
             />
           )}
@@ -177,6 +206,9 @@ export function SetRow({
             ariaLabel={`${label}세트 ${weightLabel}`}
             value={set.weightKg}
             onChange={(weightKg) => void updateSet(set.id, { weightKg })}
+            onCommit={mode === 'active' ? (from, to) => void fillFollowingSets(set.id, 'weightKg', from, to) : undefined}
+            enterHint="next"
+            onEnter={() => amountRef.current?.focus()}
             dimmed={done}
           />
           <NumberField
@@ -184,7 +216,11 @@ export function SetRow({
             ariaLabel={`${label}세트 ${timed ? '시간' : '횟수'}`}
             value={timed ? (set.durationSec ?? null) : set.reps}
             onChange={changeAmount}
+            onCommit={
+              mode === 'active' && !timed ? (from, to) => void fillFollowingSets(set.id, 'reps', from, to) : undefined
+            }
             inputRef={amountRef}
+            onEnter={lastEnter}
             dimmed={done}
           />
         </>
@@ -212,17 +248,6 @@ export function SetRow({
         onClose={() => setSheetOpen(false)}
         onDelete={requestDelete}
       />
-      <Dialog
-        open={askDelete}
-        title={`${setName}를 삭제할까요?`}
-        onClose={() => setAskDelete(false)}
-        actions={[
-          { label: '삭제', tone: 'danger', onClick: () => void removeSet(set.id) },
-          { label: '취소', onClick: () => setAskDelete(false) },
-        ]}
-      >
-        완료한 세트 기록이 지워집니다.
-      </Dialog>
     </div>
   )
 }

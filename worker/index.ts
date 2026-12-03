@@ -3,11 +3,14 @@
 // 백업은 SQLite를 쓰는 Durable Object 하나(Vault)에 들어 있다. 규칙은 protocol.ts, SQL은 sqlStore.ts에 있다.
 import { DurableObject } from 'cloudflare:workers'
 import { handleSync, rejectTooLarge, type VaultStore } from './protocol.ts'
+import { PUSH_PREFIX, handlePush, sendDue, type PendingPush, type PushDeps, type PushStore } from './push.ts'
 import { createSchema, createSqlStore, type SqlRunner } from './sqlStore.ts'
 import { SYNC_PREFIX } from './wire.ts'
 
 interface Env {
   VAULT: DurableObjectNamespace
+  /** 휴식 끝 알림을 맡아 두었다가 보내는 객체 */
+  PUSH: DurableObjectNamespace
   /** 보관함의 이름. 바꾸면 빈 보관함에서 새로 시작한다(복구 코드를 잃어버렸을 때). */
   VAULT_NAME?: string
 }
@@ -52,9 +55,61 @@ export class Vault extends DurableObject<Env> {
   }
 }
 
+/**
+ * 휴식 끝 알림. 맡긴 알림을 SQLite에 두고, 가장 이른 시각에 알람으로 깨어나 Web Push를 보낸다.
+ * 이름 하나('main')로 늘 같은 객체를 쓴다(개인용 앱이라 폰이 많지 않다). 규칙은 push.ts에 있다.
+ */
+export class PushTimer extends DurableObject<Env> {
+  private readonly store: PushStore
+  private readonly deps: PushDeps
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    const sql = ctx.storage.sql
+    sql.exec('CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)')
+    sql.exec('CREATE TABLE IF NOT EXISTS pending (endpoint TEXT PRIMARY KEY, data TEXT NOT NULL)')
+    this.store = {
+      keys: async () => {
+        const row = sql.exec<{ data: string }>('SELECT data FROM push_keys WHERE id = 1').toArray()[0]
+        return row ? JSON.parse(row.data) : null
+      },
+      saveKeys: async (keys) => {
+        sql.exec('INSERT OR REPLACE INTO push_keys (id, data) VALUES (1, ?)', JSON.stringify(keys))
+      },
+      // endpoint 열에는 pushKey(종류와 푸시 주소)를 넣는다.
+      put: async (key, p) => {
+        sql.exec('INSERT OR REPLACE INTO pending (endpoint, data) VALUES (?, ?)', key, JSON.stringify(p))
+      },
+      remove: async (key) => {
+        sql.exec('DELETE FROM pending WHERE endpoint = ?', key)
+      },
+      all: async () =>
+        sql.exec<{ data: string }>('SELECT data FROM pending').toArray().map((r) => JSON.parse(r.data) as PendingPush),
+    }
+    this.deps = {
+      now: () => Date.now(),
+      setAlarm: (at) => (at === null ? ctx.storage.deleteAlarm() : ctx.storage.setAlarm(at)),
+      send: (request) => fetch(request),
+    }
+  }
+
+  fetch(request: Request): Promise<Response> {
+    return handlePush(request, this.store, this.deps)
+  }
+
+  async alarm(): Promise<void> {
+    await sendDue(this.store, this.deps)
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url)
+    if (pathname.startsWith(PUSH_PREFIX)) {
+      const tooLarge = rejectTooLarge(request)
+      if (tooLarge) return tooLarge
+      return env.PUSH.get(env.PUSH.idFromName('main')).fetch(request)
+    }
     if (!pathname.startsWith(SYNC_PREFIX)) {
       return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
     }

@@ -5,6 +5,7 @@ import { Dialog } from '../components/Dialog'
 import { ExercisePickerList, PickerAddBar } from '../components/ExercisePickerList'
 import { ChevronRightIcon, PlusIcon } from '../components/icons'
 import { PageHeader } from '../components/PageHeader'
+import { ReorderSheet } from '../components/ReorderSheet'
 import { SupersetFrame } from '../components/SupersetFrame'
 import { db, type Exercise, type Routine, type RoutineItem } from '../db'
 import { bodyPartLabel, equipmentLabel } from '../lib/exercises'
@@ -29,6 +30,7 @@ import {
   withSupersetIds,
 } from '../lib/supersets'
 import { useGoBack } from '../lib/useGoBack'
+import { loadExerciseFrequency } from '../lib/workouts'
 
 /** 루틴 만들기와 고치기. 주소의 id가 new면 새 루틴. */
 export default function RoutineEditor() {
@@ -68,6 +70,7 @@ function RoutineForm({ routine, exercises, onDeleted }: RoutineFormProps) {
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [ask, setAsk] = useState<'delete' | 'leave' | null>(null)
+  const [reordering, setReordering] = useState(false)
   const editorScroll = useRef(0)
 
   // 종목 선택 안에서 종목을 지우거나 횟수/시간을 바꿨으면 고치던 내용도 거기에 맞춘다.
@@ -243,14 +246,27 @@ function RoutineForm({ routine, exercises, onDeleted }: RoutineFormProps) {
           </ol>
         )}
 
-        <button
-          type="button"
-          onClick={openPicker}
-          className="mt-3 flex h-14 w-full items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-line text-base font-bold text-accent active:bg-surface-2"
-        >
-          <PlusIcon className="size-5" />
-          종목 추가
-        </button>
+        <div className="mt-3 flex gap-2">
+          <button
+            type="button"
+            onClick={openPicker}
+            className="flex h-14 min-w-0 flex-1 items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-line text-base font-bold text-accent active:bg-surface-2"
+          >
+            <PlusIcon className="size-5" />
+            종목 추가
+          </button>
+          {/* 종목이 둘 이상이면 끌어서 순서를 바꾸는 창을 연다(운동 화면과 같은 창). */}
+          {items.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => setReordering(true)}
+              aria-haspopup="dialog"
+              className="h-14 shrink-0 rounded-2xl border-2 border-line px-4 text-base font-bold text-ink active:bg-surface-2"
+            >
+              순서
+            </button>
+          )}
+        </div>
 
         {routine && (
           <button
@@ -278,6 +294,19 @@ function RoutineForm({ routine, exercises, onDeleted }: RoutineFormProps) {
           저장
         </button>
       </div>
+
+      {reordering && items.length >= 2 && (
+        <ReorderSheet
+          rows={items.map((item, i) => ({
+            id: item.exerciseId,
+            name: nameOf(item),
+            detail: `${item.sets}세트`,
+            linked: positions[i] !== 'none',
+          }))}
+          onMove={(exerciseId, by) => moveItem(items.findIndex((x) => x.exerciseId === exerciseId), by)}
+          onClose={() => setReordering(false)}
+        />
+      )}
 
       <Dialog
         open={ask === 'delete'}
@@ -478,6 +507,7 @@ interface RoutinePickerProps {
 /** 루틴에 넣을 종목 고르기. 운동의 종목 선택 화면과 같은 목록을 쓴다. */
 function RoutinePicker({ exercises, inRoutine, onClose, onAdd }: RoutinePickerProps) {
   const [selected, setSelected] = useState<string[]>([])
+  const usage = useLiveQuery(() => loadExerciseFrequency(), [])
   return (
     <>
       <PageHeader title="종목 선택" onBack={onClose} />
@@ -485,6 +515,7 @@ function RoutinePicker({ exercises, inRoutine, onClose, onAdd }: RoutinePickerPr
         <ExercisePickerList
           exercises={exercises}
           addedIds={inRoutine}
+          usage={usage}
           selected={selected}
           onToggle={(exerciseId) =>
             setSelected((cur) => (cur.includes(exerciseId) ? cur.filter((x) => x !== exerciseId) : [...cur, exerciseId]))

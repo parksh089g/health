@@ -114,7 +114,7 @@ function device(phone, page, prefix) {
         const input = card.getByLabel(label, { exact: true })
         await input.tap()
         await input.fill(String(value))
-        await input.press('Enter')
+        await input.blur()
       }
       const done = card.getByRole('button', { name: '1세트 완료' })
       await done.tap()

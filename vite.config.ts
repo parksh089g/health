@@ -14,6 +14,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      // 휴식 끝 푸시 알림을 받아 띄우는 코드(public/push-sw.js)를 만들어지는 서비스 워커에 더한다.
+      workbox: { importScripts: ['push-sw.js'] },
       manifest: {
         name: '헬스 기록',
         short_name: '헬스 기록',

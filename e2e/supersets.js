@@ -258,7 +258,6 @@ export async function run(phone) {
   await linkButton(LAT, SQUAT).tap()
   await eventually(storedLayout, `${BENCH} [${LAT} ${SQUAT}]`, '다시 둘을 묶음')
   await card(SQUAT).getByRole('button', { name: '빼기' }).tap()
-  await page.getByRole('dialog', { name: `${SQUAT} 빼기` }).getByRole('button', { name: '빼기' }).tap()
   await eventually(storedLayout, `${BENCH} ${LAT}`, '묶음의 종목을 빼면 하나만 남은 묶음은 풀림')
   check((await workoutRows()).every((we) => we.supersetId === null), '빼고 난 뒤에도 혼자 남은 id가 없음')
   await count(trays, 0, '묶음 표시 없음')

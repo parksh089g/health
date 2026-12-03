@@ -5,6 +5,7 @@ import { Dialog } from '../components/Dialog'
 import { PageHeader } from '../components/PageHeader'
 import { PrBadge } from '../components/PrBadge'
 import { formatClock, formatDay, formatDuration, formatVolume } from '../lib/format'
+import { compareWithLast } from '../lib/compare'
 import { findNewRecords, formatRecordValue, recordLabel, type NewRecord } from '../lib/history'
 import { formatCardioTime, isCardio, isSetEntered, setSeconds } from '../lib/measure'
 import { stopwatchElapsedMs, type Stopwatch } from '../lib/stopwatch'
@@ -34,7 +35,8 @@ export default function WorkoutDone() {
   const [memo, setMemo] = useState('')
   const [saving, setSaving] = useState(false)
   const [askDiscard, setAskDiscard] = useState(false)
-  const detail = useLiveQuery(() => loadWorkoutDetail(id), [id])
+  // 지난번 세트도 함께 읽어 종목마다 지난번과 견준다.
+  const detail = useLiveQuery(() => loadWorkoutDetail(id, { withLastSets: true }), [id])
   const records = useLiveQuery(() => findNewRecords(id), [id])
   const stopwatch = useStopwatch()
 
@@ -117,6 +119,8 @@ export default function WorkoutDone() {
         )}
 
         {records && records.length > 0 && <NewRecords records={records} items={detail.items} />}
+
+        <Comparison items={detail.items} />
 
         {pending.length > 0 && (
           <section className="mt-4 rounded-2xl border border-line bg-surface p-4">
@@ -237,6 +241,37 @@ function RunningStopwatchNotice({ stopwatch, name, onStop, onDrop }: RunningStop
 }
 
 /** 이번 운동에서 새로 세운 기록. 종목별로 묶어서 새 값과 이전 값을 보여 준다. */
+const TREND_CLASS = { up: 'text-good', down: 'text-danger', same: 'text-muted' } as const
+
+/** 종목마다 지난번과 견준 것(최고 무게, 볼륨, 최다 횟수 등). 견줄 지난 기록이 있는 종목만 나온다. */
+function Comparison({ items }: { items: WorkoutItem[] }) {
+  const rows = items
+    .map((item) => ({ item, cmp: compareWithLast(item.exercise, item.sets, item.lastSets) }))
+    .filter((r) => r.cmp !== null)
+  if (rows.length === 0) return null
+  return (
+    <section className="mt-4 rounded-2xl border border-line bg-surface p-4" aria-label="지난번과 비교">
+      <h2 className="font-bold text-ink">지난번과 비교</h2>
+      <ul className="mt-2 divide-y divide-line">
+        {rows.map(({ item, cmp }) => (
+          <li key={item.we.id} className="py-2">
+            <p className="truncate font-semibold text-ink">{item.exercise?.name ?? '지워진 종목'}</p>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-[15px] tabular-nums">
+              {cmp!.parts.map((p) => (
+                <span key={p.label}>
+                  <span className="text-muted">{p.label} </span>
+                  <span className="text-ink">{p.today}</span>{' '}
+                  <span className={`font-semibold ${TREND_CLASS[p.trend]}`}>{p.delta}</span>
+                </span>
+              ))}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function NewRecords({ records, items }: { records: NewRecord[]; items: WorkoutItem[] }) {
   const groups = items
     .map((item) => ({ item, list: records.filter((r) => r.exerciseId === item.we.exerciseId) }))

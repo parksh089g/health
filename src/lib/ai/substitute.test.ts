@@ -179,7 +179,7 @@ describe('요청하기', () => {
     expect(askMock.mock.calls[0][0]).toMatchObject({ model: 'claude-sonnet-5-5', system: SWAP_SYSTEM, apiKey: 'sk-ant-test' })
     expect(r.options).toHaveLength(1)
     expect(cachedSwap(w.we(BENCH).id)).toEqual(r)
-    expect((await getAiUsage(NOW)).costUsd).toBeCloseTo(0.015)
+    expect((await getAiUsage()).costUsd).toBeCloseTo(0.015)
   })
 
   it('같은 부위에 고를 종목이 없으면 묻지 않는다', async () => {

@@ -86,11 +86,14 @@ export async function openPhone(browser, { baseUrl, shotsDir, checks }) {
       check(over <= 0, `${label}: 가로 스크롤 없음 (넘침 ${over}px)`)
     },
 
-    /** 입력 칸을 눌러 값을 넣고 Enter로 확정한다. */
+    /**
+     * 입력 칸을 눌러 값을 넣고 칸을 떠나 확정한다. 세트 칸의 Enter는 다음 칸으로 가거나 세트를 완료하므로
+     * (그것은 따로 점검한다) 여기서는 Enter 대신 칸을 떠나기만 한다.
+     */
     async fill(locator, value) {
       await locator.tap()
       await locator.fill(String(value))
-      await locator.press('Enter')
+      await locator.blur()
     },
 
     /** 종목 카드의 세트 값을 '무게x횟수'로 이어 붙인다. 예: setValues(bench, ['W', 1, 2]) → '40x8 75x8 75x8' */

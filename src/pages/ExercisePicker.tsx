@@ -5,7 +5,7 @@ import { ExercisePickerList, PickerAddBar } from '../components/ExercisePickerLi
 import { PageHeader } from '../components/PageHeader'
 import { db } from '../db'
 import { useGoBack } from '../lib/useGoBack'
-import { addExercisesToWorkout } from '../lib/workouts'
+import { addExercisesToWorkout, loadExerciseFrequency } from '../lib/workouts'
 
 /** 종목 선택 화면. 부위로 거르거나 이름으로 찾아 여러 개를 한 번에 추가한다. */
 export default function ExercisePicker() {
@@ -18,7 +18,8 @@ export default function ExercisePicker() {
     const workout = (await db.workouts.get(id)) ?? null
     const exercises = await db.exercises.toArray()
     const inWorkout = await db.workoutExercises.where('workoutId').equals(id).toArray()
-    return { workout, exercises, inWorkout: new Set(inWorkout.map((we) => we.exerciseId)) }
+    const usage = await loadExerciseFrequency()
+    return { workout, exercises, inWorkout: new Set(inWorkout.map((we) => we.exerciseId)), usage }
   }, [id])
 
   if (data === undefined) return null
@@ -42,6 +43,7 @@ export default function ExercisePicker() {
       <main className="flex-1 px-3 pb-28 pt-3">
         <ExercisePickerList
           exercises={data.exercises}
+          usage={data.usage}
           addedIds={data.inWorkout}
           selected={selected}
           onToggle={(exerciseId) =>

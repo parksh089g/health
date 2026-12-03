@@ -7,6 +7,7 @@ import { Dialog } from '../components/Dialog'
 import { ExerciseCard } from '../components/ExerciseCard'
 import { PlusIcon } from '../components/icons'
 import { PageHeader } from '../components/PageHeader'
+import { ReorderSheet } from '../components/ReorderSheet'
 import { SupersetFrame } from '../components/SupersetFrame'
 import { getWorkoutAdvice } from '../lib/ai/advice'
 import { getAiModel } from '../lib/ai/models'
@@ -19,7 +20,7 @@ import { getAiApiKey, getAiEnabled, getRecommendEnabled } from '../lib/settings'
 import { afterSetDone, linkWithNextExercise, supersetPositions, unlinkFromNextExercise } from '../lib/supersets'
 import { useGoBack } from '../lib/useGoBack'
 import { useNow } from '../lib/useNow'
-import { deleteWorkout, isPastWorkout, loadWorkoutDetail, type WorkoutItem } from '../lib/workouts'
+import { deleteWorkout, isPastWorkout, loadWorkoutDetail, moveWorkoutExercise, type WorkoutItem } from '../lib/workouts'
 import { useRestTimer } from '../rest/context'
 import { RestTimerBar } from '../rest/RestTimerBar'
 
@@ -41,6 +42,7 @@ export default function WorkoutPage() {
   const rest = useRestTimer()
   const now = useNow(1000)
   const [askCancel, setAskCancel] = useState(false)
+  const [reordering, setReordering] = useState(false)
   const detail = useLiveQuery(() => loadWorkoutDetail(id, { withLastSets: true }), [id])
   // 추천과 새 기록은 따로 구독한다. 한 쿼리 안에서 여러 겹의 async 함수를 이어 부르면
   // Dexie가 뒤쪽 읽기를 추적하지 못해 세트를 바꿔도 다시 계산되지 않는 일이 있다.
@@ -172,14 +174,27 @@ export default function WorkoutPage() {
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate(`/workout/${id}/pick`)}
-          className="mt-3 flex h-14 w-full items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-line text-base font-bold text-accent active:bg-surface-2"
-        >
-          <PlusIcon className="size-5" />
-          종목 추가
-        </button>
+        <div className="mt-3 flex gap-2">
+          <button
+            type="button"
+            onClick={() => navigate(`/workout/${id}/pick`)}
+            className="flex h-14 min-w-0 flex-1 items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-line text-base font-bold text-accent active:bg-surface-2"
+          >
+            <PlusIcon className="size-5" />
+            종목 추가
+          </button>
+          {/* 종목이 둘 이상이면 끌어서 순서를 바꾸는 창을 연다(카드의 화살표는 한 칸씩). */}
+          {items.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => setReordering(true)}
+              aria-haspopup="dialog"
+              className="h-14 shrink-0 rounded-2xl border-2 border-line px-4 text-base font-bold text-ink active:bg-surface-2"
+            >
+              순서
+            </button>
+          )}
+        </div>
 
         <button
           type="button"
@@ -191,6 +206,22 @@ export default function WorkoutPage() {
       </main>
 
       <RestTimerBar />
+
+      {reordering && items.length >= 2 && (
+        <ReorderSheet
+          rows={items.map((item, index) => {
+            const done = item.sets.filter((s) => s.isDone).length
+            return {
+              id: item.we.id,
+              name: nameOf(item),
+              detail: `${item.sets.length}세트${done > 0 ? ` 중 ${done}개 완료` : ''}`,
+              linked: positions[index] !== 'none',
+            }
+          })}
+          onMove={moveWorkoutExercise}
+          onClose={() => setReordering(false)}
+        />
+      )}
 
       <Dialog
         open={askCancel}

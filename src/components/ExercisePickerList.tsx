@@ -7,6 +7,8 @@ import {
   hiddenExercises,
   pickableExercises,
   restoreExercise,
+  splitFrequent,
+  type ExerciseFrequency,
 } from '../lib/exercises'
 import { ExerciseForm } from './ExerciseForm'
 import { ExerciseManage } from './ExerciseManage'
@@ -21,6 +23,8 @@ interface ExercisePickerListProps {
   onToggle: (exerciseId: string) => void
   /** 내 종목을 새로 추가했을 때. 보통 고른 목록에 더한다. */
   onCustomAdded: (exerciseId: string) => void
+  /** 종목마다 최근에 한 횟수. 주면 찾는 말이 없을 때 자주 한 종목을 맨 위에 따로 보여 준다. */
+  usage?: ReadonlyMap<string, ExerciseFrequency>
 }
 
 function MoreIcon() {
@@ -40,7 +44,14 @@ function MoreIcon() {
  * (다른 화면으로 넘어가지 않아서 고르던 종목과 고치던 루틴이 그대로 남는다).
  * 운동의 종목 선택 화면과 루틴의 종목 선택이 함께 쓴다.
  */
-export function ExercisePickerList({ exercises, addedIds, selected, onToggle, onCustomAdded }: ExercisePickerListProps) {
+export function ExercisePickerList({
+  exercises,
+  addedIds,
+  selected,
+  onToggle,
+  onCustomAdded,
+  usage,
+}: ExercisePickerListProps) {
   const [query, setQuery] = useState('')
   const [part, setPart] = useState<BodyPart | 'all'>('all')
   const [formOpen, setFormOpen] = useState(false)
@@ -50,39 +61,11 @@ export function ExercisePickerList({ exercises, addedIds, selected, onToggle, on
   const filter = { query, bodyPart: part }
   const shown = pickableExercises(exercises, filter)
   const hidden = hiddenExercises(exercises, filter)
+  // 이름으로 찾을 때는 결과가 짧으니 나누지 않는다.
+  const { frequent, rest } =
+    usage && query.trim() === '' ? splitFrequent(shown, usage) : { frequent: [] as Exercise[], rest: shown }
 
-  return (
-    <>
-      <label className="flex h-12 items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:border-accent">
-        <SearchIcon className="size-5 shrink-0 text-muted" />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.currentTarget.value)}
-          placeholder="종목 이름으로 찾기"
-          aria-label="종목 이름으로 찾기"
-          className="w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-muted"
-        />
-      </label>
-
-      <div className="-mx-3 mt-3 flex gap-2 overflow-x-auto px-3 pb-1" role="group" aria-label="부위">
-        {[{ key: 'all' as const, label: '전체' }, ...BODY_PARTS].map((b) => (
-          <button
-            key={b.key}
-            type="button"
-            aria-pressed={part === b.key}
-            onClick={() => setPart(b.key)}
-            className={`h-10 shrink-0 rounded-full px-4 text-[15px] font-semibold ${
-              part === b.key ? 'bg-accent text-on-accent' : 'bg-surface-2 text-muted'
-            }`}
-          >
-            {b.label}
-          </button>
-        ))}
-      </div>
-
-      <ul className="mt-3 grid gap-2">
-        {shown.map((e) => {
+  const renderRow = (e: Exercise) => {
           const added = addedIds.has(e.id)
           const picked = selected.includes(e.id)
           const open = managing === e.id
@@ -142,8 +125,46 @@ export function ExercisePickerList({ exercises, addedIds, selected, onToggle, on
               )}
             </li>
           )
-        })}
-      </ul>
+        }
+
+  return (
+    <>
+      <label className="flex h-12 items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:border-accent">
+        <SearchIcon className="size-5 shrink-0 text-muted" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+          placeholder="종목 이름으로 찾기"
+          aria-label="종목 이름으로 찾기"
+          className="w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-muted"
+        />
+      </label>
+
+      <div className="-mx-3 mt-3 flex gap-2 overflow-x-auto px-3 pb-1" role="group" aria-label="부위">
+        {[{ key: 'all' as const, label: '전체' }, ...BODY_PARTS].map((b) => (
+          <button
+            key={b.key}
+            type="button"
+            aria-pressed={part === b.key}
+            onClick={() => setPart(b.key)}
+            className={`h-10 shrink-0 rounded-full px-4 text-[15px] font-semibold ${
+              part === b.key ? 'bg-accent text-on-accent' : 'bg-surface-2 text-muted'
+            }`}
+          >
+            {b.label}
+          </button>
+        ))}
+      </div>
+
+      {frequent.length > 0 && (
+        <section aria-label="자주 한 종목" className="mt-3">
+          <h2 className="px-1 pb-2 text-sm font-semibold text-muted">자주 한 종목</h2>
+          <ul className="grid gap-2">{frequent.map(renderRow)}</ul>
+        </section>
+      )}
+      {frequent.length > 0 && rest.length > 0 && <h2 className="mt-4 px-1 text-sm font-semibold text-muted">모든 종목</h2>}
+      <ul className={`grid gap-2 ${frequent.length > 0 ? 'mt-2' : 'mt-3'}`}>{rest.map(renderRow)}</ul>
 
       {shown.length === 0 && <p className="py-6 text-center text-muted">찾는 종목이 없습니다.</p>}
 

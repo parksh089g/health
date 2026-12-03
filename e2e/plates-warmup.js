@@ -248,6 +248,7 @@ export async function run(phone) {
   // ───────── 일부를 끝낸 뒤 다시 만들기
   step('웜업 세트 바꾸기')
   // 바만 드는 웜업 세트를 끝내고, 본 세트 무게를 110kg로 올린 뒤 다시 만든다.
+  // 1세트를 100에서 110으로 올리면 같은 100kg이던 2세트도 따라 올라간다(101kg인 3세트는 그대로).
   await squat.getByRole('button', { name: 'W세트 완료', exact: true }).first().tap()
   await skipRest()
   await fill(weight(squat, 1), 110)
@@ -263,7 +264,7 @@ export async function run(phone) {
   await warmupDialog.getByRole('button', { name: '바꿔 넣기' }).tap()
   await eventually(
     async () => brief(await storedSets(page, 'seed:squat')),
-    ['W20x10!', 'W45x8', 'W65x5', 'W90x3', '110x5', '100x5', '101x5'],
+    ['W20x10!', 'W45x8', 'W65x5', 'W90x3', '110x5', '110x5', '101x5'],
     '완료한 웜업 세트는 남고 하지 않은 것만 바뀜',
   )
   const afterReplace = await storedSets(page, 'seed:squat')
@@ -300,7 +301,8 @@ export async function run(phone) {
   check(addFits, '320px: 세트 추가 글자가 넘치지 않음')
   await shot('11-narrow-card', { of: squat })
   await plateButton(squat).tap()
-  await count(sheetRows, 7, '320px: 원판 창에 일곱 줄')
+  // 세트 무게 20, 45, 65, 90, 110(두 세트), 101kg → 무게마다 한 줄
+  await count(sheetRows, 6, '320px: 원판 창에 무게마다 한 줄(여섯 줄)')
   const narrowSheet = await boxOf(sheet)
   check(narrowSheet.left >= 0 && narrowSheet.right <= 320 && narrowSheet.top >= 0, '320px: 원판 창이 화면 안에 있음')
   await noOverflow('원판 계산 창 320px')
