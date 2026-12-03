@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { TabBar } from './components/TabBar'
 import { UndoToast } from './components/UndoToast'
+import { refreshWeightReminder } from './lib/push'
 import { useAutoSync } from './lib/sync/useAutoSync'
 import BodyWeightLog from './pages/BodyWeightLog'
 import ExercisePicker from './pages/ExercisePicker'
@@ -48,6 +49,10 @@ function ScrollToTop() {
 export default function App() {
   // 클라우드 백업이 켜져 있으면 바뀐 기록을 알아서 올린다.
   useAutoSync()
+  // 체중 알림이 켜져 있으면 앱을 열 때마다 서버에 다음 시각을 다시 맡긴다(잃어버렸거나 밀린 것을 바로잡는다).
+  useEffect(() => {
+    void refreshWeightReminder().catch(() => undefined)
+  }, [])
   return (
     <RestTimerProvider>
       {/* 해시 주소(#/history)를 써서 어떤 정적 호스팅에 올려도 별도 설정 없이 동작한다. */}

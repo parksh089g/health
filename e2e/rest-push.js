@@ -6,7 +6,7 @@
 // (암호화와 VAPID 서명)은 worker/push.test.ts가 본다.
 import { createMemoryPushStore, handlePush, sendDue } from '../worker/push.ts'
 
-export const title = '휴식 끝 푸시 알림 (켜기, 화면 뒤로 가면 맡기기, 돌아오면 거두기, 시험 알림, 끄기)'
+export const title = '푸시 알림 (휴식 끝: 켜기, 화면 뒤로 가면 맡기기, 돌아오면 거두기, 시험 알림, 끄기 / 체중 적기 알림)'
 
 /** 가짜 구독. 키는 모양만 맞춘다(서버는 보낼 때만 키를 쓴다). */
 const FAKE_SUB = {
@@ -15,6 +15,12 @@ const FAKE_SUB = {
     p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
     auth: 'tBHItJI5svbpez7KI4CCXg',
   },
+}
+
+/** 점검용 폰의 시간대(Asia/Seoul)로 본 '요일 시:분'. 예: '1 8:0' */
+const kst = (ms) => {
+  const d = new Date(ms + 9 * 60 * 60 * 1000)
+  return `${d.getUTCDay()} ${d.getUTCHours()}:${d.getUTCMinutes()}`
 }
 
 export async function run(phone) {
@@ -124,4 +130,36 @@ export async function run(phone) {
   await toggle.tap()
   await eventually(() => toggle.getAttribute('aria-checked'), 'false', '꺼짐')
   await count(page.getByRole('button', { name: '시험 알림 보내기' }), 0, '끄면 시험 버튼이 사라짐')
+
+  step('체중 적기 알림')
+  const weightSwitch = page.getByRole('switch', { name: '체중 적기 알림' })
+  await visible(weightSwitch, '체중 알림 스위치')
+  const before2 = posts('schedule').length
+  await weightSwitch.tap()
+  await eventually(() => weightSwitch.getAttribute('aria-checked'), 'true', '켜짐(휴식 알림을 꺼 둔 채로도)')
+  await eventually(async () => posts('schedule').length, before2 + 1, '서버에 맡김')
+  const w = JSON.parse(posts('schedule').at(-1).body)
+  check(w.kind === 'weight' && w.repeatMs === 7 * 24 * 60 * 60 * 1000, '체중 알림을 1주 되풀이로 맡김')
+  check(kst(w.fireAt) === '1 8:0', `기본은 월요일 오전 8시 (${kst(w.fireAt)})`)
+  check(w.fireAt > Date.now() && w.fireAt <= Date.now() + 7 * 24 * 60 * 60 * 1000, '다음 월요일 8시')
+  await noOverflow('체중 알림')
+  await shot('02-weight-reminder', { of: page.getByRole('region', { name: '체중 적기 알림' }) })
+
+  // 요일과 시각을 바꾸면 다시 맡긴다.
+  const weightRegion = page.getByRole('region', { name: '체중 적기 알림' })
+  await weightRegion.getByRole('button', { name: '토', exact: true }).tap()
+  await eventually(async () => kst(JSON.parse(posts('schedule').at(-1).body).fireAt).split(' ')[0], '6', '토요일로 바꿔 다시 맡김')
+  await weightRegion.getByLabel('체중 알림 시각').fill('21:30')
+  await eventually(async () => kst(JSON.parse(posts('schedule').at(-1).body).fireAt), '6 21:30', '토요일 21:30으로 맡김')
+  const kept = await store.all()
+  check(kept.length === 1 && kept[0].kind === 'weight', '서버에는 체중 알림 하나만(덮어씀)')
+
+  // 앱을 다시 열면 다음 시각을 다시 맡긴다.
+  const beforeReload = posts('schedule').length
+  await page.reload()
+  await eventually(async () => posts('schedule').length, beforeReload + 1, '앱을 열 때 다시 맡김')
+
+  await weightSwitch.tap()
+  await eventually(() => weightSwitch.getAttribute('aria-checked'), 'false', '끄면 꺼짐')
+  await eventually(async () => (await store.all()).length, 0, '서버의 체중 알림도 거둠')
 }

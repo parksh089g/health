@@ -9,6 +9,7 @@ import {
   daysWorkedThisWeek,
   deleteWorkout,
   fillFollowingSets,
+  filterSummaries,
   finishWorkout,
   getActiveWorkout,
   getLastSets,
@@ -627,5 +628,18 @@ describe('자주 한 종목', () => {
     expect(usage.get(SQUAT)).toEqual({ count: 2, lastAt: now - 2 * day })
     expect(usage.get(BENCH)).toEqual({ count: 1, lastAt: now - 3 * day })
     expect(usage.has(ROW)).toBe(false)
+  })
+})
+
+describe('기록 찾기', () => {
+  it('종목 이름이나 메모에 찾는 말이 든 운동만, 띄어쓰기와 대소문자는 가리지 않는다', async () => {
+    await recordWorkout(1_000, SQUAT, [[100, 5]])
+    const benchId = await recordWorkout(2_000, BENCH, [[60, 8]])
+    await db.workouts.update(benchId, { memo: 'PR 도전' })
+    const all = await loadWorkoutSummaries()
+    expect(filterSummaries(all, '')).toHaveLength(2)
+    expect(filterSummaries(all, '벤치 프레스').map((s) => s.workout.id)).toEqual([benchId])
+    expect(filterSummaries(all, 'pr').map((s) => s.workout.id)).toEqual([benchId])
+    expect(filterSummaries(all, '데드')).toEqual([])
   })
 })

@@ -149,7 +149,7 @@ describe('알림 맡기기와 보내기', () => {
     expect(req.headers.get('Content-Encoding')).toBe('aes128gcm')
     expect(req.headers.get('Authorization')).toMatch(/^vapid t=/)
     const payload = JSON.parse(await decrypt(new Uint8Array(await req.arrayBuffer()), ua))
-    expect(payload).toEqual({ title: '휴식 끝', body: '스쿼트 2세트' })
+    expect(payload).toEqual({ title: '휴식 끝', body: '스쿼트 2세트', kind: 'rest' })
     expect(await t.store.all()).toEqual([])
     expect(t.alarm()).toBeNull()
   })
@@ -173,12 +173,48 @@ describe('알림 맡기기와 보내기', () => {
     const bad = [
       { subscription: { ...ua.sub, endpoint: 'https://evil.example/x' }, fireAt: t.now() },
       { subscription: { ...ua.sub, keys: { p256dh: 'x', auth: ua.sub.keys.auth } }, fireAt: t.now() },
-      { subscription: ua.sub, fireAt: t.now() + MAX_DELAY_MS + 1 },
+      { subscription: ua.sub, fireAt: t.now() + MAX_DELAY_MS.rest + 1 },
       { subscription: ua.sub, fireAt: 'soon' },
     ]
     for (const body of bad) expect((await t.call('schedule', body)).status).toBe(400)
     expect((await t.call('cancel', { endpoint: 'https://evil.example/x' })).status).toBe(400)
+    expect((await t.call('schedule', { subscription: ua.sub, fireAt: t.now(), kind: 'other' })).status).toBe(400)
+    expect((await t.call('schedule', { subscription: ua.sub, fireAt: t.now(), repeatMs: 1000 })).status).toBe(400)
     expect((await t.call('nope')).status).toBe(404)
+    expect(await t.store.all()).toEqual([])
+  })
+
+  it('체중 알림은 휴식 알림과 따로 두고, 보낸 뒤 1주 뒤로 다시 맞춘다', async () => {
+    const t = setup()
+    const ua = await browserSubscription()
+    const WEEK = 7 * 24 * 60 * 60_000
+    const at = t.now() + 3 * 24 * 60 * 60_000
+    await t.call('schedule', { subscription: ua.sub, fireAt: at, kind: 'weight', repeatMs: WEEK })
+    await t.call('schedule', { subscription: ua.sub, fireAt: t.now() + 60_000 })
+    expect(await t.store.all()).toHaveLength(2)
+    // 휴식 알림을 거둬도 체중 알림은 남는다.
+    await t.call('cancel', { endpoint: ua.sub.endpoint })
+    expect((await t.store.all()).map((p) => p.kind)).toEqual(['weight'])
+    expect(t.alarm()).toBe(at)
+
+    t.advance(3 * 24 * 60 * 60_000 + 5_000)
+    expect(await sendDue(t.store, t.deps)).toBe(1)
+    const payload = JSON.parse(await decrypt(new Uint8Array(await t.sent[0].arrayBuffer()), ua))
+    expect(payload).toEqual({ title: '체중 적기', body: '이번 주 체중을 적어 주세요', kind: 'weight' })
+    const [left] = await t.store.all()
+    expect(left.fireAt).toBe(at + WEEK)
+    expect(t.alarm()).toBe(at + WEEK)
+
+    await t.call('cancel', { endpoint: ua.sub.endpoint, kind: 'weight' })
+    expect(await t.store.all()).toEqual([])
+  })
+
+  it('구독이 없어졌다는 답(410)이면 되풀이 알림도 지운다', async () => {
+    const t = setup()
+    t.deps.send = async () => new Response(null, { status: 410 })
+    const ua = await browserSubscription()
+    await t.call('schedule', { subscription: ua.sub, fireAt: t.now(), kind: 'weight', repeatMs: 7 * 24 * 60 * 60_000 })
+    expect(await sendDue(t.store, t.deps)).toBe(0)
     expect(await t.store.all()).toEqual([])
   })
 })

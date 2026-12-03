@@ -1,5 +1,5 @@
 import { db, type Exercise, type SetEntry, type Workout, type WorkoutExercise } from '../db'
-import type { ExerciseFrequency } from './exercises'
+import { nameKey, type ExerciseFrequency } from './exercises'
 import { startOfWeek, toDateKey } from './format'
 import { newId } from './id'
 import { isCardio, isSetEntered, isTimed, setSeconds, usesAssist } from './measure'
@@ -691,4 +691,16 @@ export async function loadExerciseFrequency(now: number = Date.now()): Promise<M
     usage.set(we.exerciseId, { count: (cur?.count ?? 0) + 1, lastAt: Math.max(cur?.lastAt ?? 0, startedAt) })
   }
   return usage
+}
+
+/**
+ * 기록 목록을 찾는 말로 거른다. 종목 이름이나 운동 메모에 그 말이 들어 있는 운동만 남긴다.
+ * 띄어쓰기와 대소문자는 가리지 않는다("레그프레스" → "레그 프레스"). 찾는 말이 비어 있으면 그대로 돌려준다.
+ */
+export function filterSummaries(summaries: WorkoutSummary[], query: string): WorkoutSummary[] {
+  const q = nameKey(query)
+  if (q === '') return summaries
+  return summaries.filter(
+    (s) => s.exerciseNames.some((name) => nameKey(name).includes(q)) || nameKey(s.workout.memo ?? '').includes(q),
+  )
 }

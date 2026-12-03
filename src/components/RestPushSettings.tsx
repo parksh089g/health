@@ -3,30 +3,20 @@ import { useState } from 'react'
 import {
   disableRestPush,
   enableRestPush,
-  getPushSubscription,
-  isIosBrowserTab,
+  getRestPushSubscription,
   pushSupported,
   scheduleRestPush,
-  type EnableResult,
+  pushFailText,
 } from '../lib/push'
 import { Toggle } from './Toggle'
 
 /** 시험 알림을 보내는 때(지금부터 ms). 그사이 화면을 꺼 볼 수 있게 조금 둔다. */
 const TEST_DELAY_MS = 5000
 
-function failText(reason: Extract<EnableResult, { ok: false }>['reason']): string {
-  if (reason === 'unsupported') {
-    return isIosBrowserTab()
-      ? '아이폰은 Safari에서 "홈 화면에 추가"한 앱으로 열었을 때만 알림을 받을 수 있습니다(iOS 16.4 이상).'
-      : '이 브라우저는 푸시 알림을 지원하지 않습니다.'
-  }
-  if (reason === 'denied') return '알림 권한이 꺼져 있습니다. 폰 설정에서 이 앱(또는 브라우저)의 알림을 허용해 주세요.'
-  return '알림 서버에 연결하지 못했습니다. Cloudflare에 올린 주소에서, 인터넷이 연결된 채로 다시 시도해 주세요.'
-}
 
 /** 설정의 휴식 시간 칸 아래: 화면이 꺼져 있어도 휴식 끝 알림 받기 */
 export function RestPushSettings() {
-  const sub = useLiveQuery(getPushSubscription)
+  const sub = useLiveQuery(getRestPushSubscription)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const on = sub != null
@@ -39,7 +29,7 @@ export function RestPushSettings() {
       if (on) await disableRestPush()
       else {
         const result = await enableRestPush()
-        if (!result.ok) setMessage(failText(result.reason))
+        if (!result.ok) setMessage(pushFailText(result.reason))
       }
     } finally {
       setBusy(false)
@@ -74,7 +64,7 @@ export function RestPushSettings() {
         <Toggle on={on} />
       </button>
       {!on && !pushSupported() && sub !== undefined && message === null && (
-        <p className="mt-2 break-keep text-sm text-muted">{failText('unsupported')}</p>
+        <p className="mt-2 break-keep text-sm text-muted">{pushFailText('unsupported')}</p>
       )}
       {on && (
         <button

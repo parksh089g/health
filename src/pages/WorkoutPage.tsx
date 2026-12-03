@@ -20,7 +20,7 @@ import { getAiApiKey, getAiEnabled, getRecommendEnabled } from '../lib/settings'
 import { afterSetDone, linkWithNextExercise, supersetPositions, unlinkFromNextExercise } from '../lib/supersets'
 import { useGoBack } from '../lib/useGoBack'
 import { useNow } from '../lib/useNow'
-import { deleteWorkout, isPastWorkout, loadWorkoutDetail, type WorkoutItem } from '../lib/workouts'
+import { deleteWorkout, isPastWorkout, loadWorkoutDetail, moveWorkoutExercise, type WorkoutItem } from '../lib/workouts'
 import { useRestTimer } from '../rest/context'
 import { RestTimerBar } from '../rest/RestTimerBar'
 
@@ -208,7 +208,19 @@ export default function WorkoutPage() {
       <RestTimerBar />
 
       {reordering && items.length >= 2 && (
-        <ReorderSheet items={items} nameOf={nameOf} onClose={() => setReordering(false)} />
+        <ReorderSheet
+          rows={items.map((item, index) => {
+            const done = item.sets.filter((s) => s.isDone).length
+            return {
+              id: item.we.id,
+              name: nameOf(item),
+              detail: `${item.sets.length}세트${done > 0 ? ` 중 ${done}개 완료` : ''}`,
+              linked: positions[index] !== 'none',
+            }
+          })}
+          onMove={moveWorkoutExercise}
+          onClose={() => setReordering(false)}
+        />
       )}
 
       <Dialog

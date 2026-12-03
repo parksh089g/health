@@ -26,6 +26,7 @@ import * as restPush from './rest-push.js'
 import * as bodyBackup from './body-backup.js'
 import * as cardioStopwatch from './cardio-stopwatch.js'
 import * as convenience from './convenience.js'
+import * as convenience2 from './convenience-2.js'
 import * as exercisesRest from './exercises-rest.js'
 import { createChecks } from './lib/checks.js'
 import { openPhone } from './lib/phone.js'
@@ -57,6 +58,7 @@ const SCENARIOS = {
   'past-workout': pastWorkout,
   ask,
   convenience,
+  'convenience-2': convenience2,
   'rest-push': restPush,
 }
 

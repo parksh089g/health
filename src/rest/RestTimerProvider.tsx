@@ -9,7 +9,7 @@ import {
   startRest,
   type RestTimer,
 } from '../lib/rest'
-import { cancelRestPush, getPushSubscription, scheduleRestPush, type SavedSubscription } from '../lib/push'
+import { cancelRestPush, getRestPushSubscription, scheduleRestPush, type SavedSubscription } from '../lib/push'
 import { DEFAULT_REST_SECONDS, SETTING_KEYS, getRestSeconds, isRestSeconds, setSetting } from '../lib/settings'
 import { alertRestOver, releaseAudio, unlockAudio } from './alert'
 import { RestTimerContext, type RestTimerValue } from './context'
@@ -43,7 +43,7 @@ export function RestTimerProvider({ children }: { children: ReactNode }) {
   const [now, setNow] = useState(() => Date.now())
   const alertedFor = useRef<number | null>(null)
   const restSeconds = useLiveQuery(getRestSeconds) ?? DEFAULT_REST_SECONDS
-  const pushSub = useLiveQuery(getPushSubscription) ?? null
+  const pushSub = useLiveQuery(getRestPushSubscription) ?? null
 
   useEffect(() => {
     saveTimer(timer)

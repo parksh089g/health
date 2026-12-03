@@ -31,8 +31,12 @@ export const SETTING_KEYS = {
   syncCode: 'syncCode',
   /** 클라우드 백업의 진행 상태(마지막으로 올린 때, 서버의 버전 등). 이 폰에만 둔다. (5단계) */
   syncState: 'syncState',
-  /** 휴식 끝 푸시 알림의 구독(브라우저가 준 푸시 주소와 키). 없으면 꺼짐. 이 폰에만 둔다. */
+  /** 푸시 알림의 구독(브라우저가 준 푸시 주소와 키). 휴식 끝 알림이나 체중 알림을 켜면 생긴다. 이 폰에만 둔다. */
   pushSubscription: 'pushSubscription',
+  /** 화면이 꺼져도 휴식 끝 알림을 받을지. 이 폰에만 둔다. */
+  restPushEnabled: 'restPushEnabled',
+  /** 체중 적기 알림의 요일과 시각({ weekday, hour, minute }). 없으면 꺼짐. 이 폰에만 둔다. */
+  weightReminder: 'weightReminder',
 } as const
 
 /** 이 폰에만 두고 백업 파일에는 넣지 않는 설정. 복원해도 이 폰의 값이 그대로 남는다. */
@@ -42,6 +46,8 @@ export const DEVICE_ONLY_SETTING_KEYS: readonly string[] = [
   SETTING_KEYS.syncCode,
   SETTING_KEYS.syncState,
   SETTING_KEYS.pushSubscription,
+  SETTING_KEYS.restPushEnabled,
+  SETTING_KEYS.weightReminder,
 ]
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {

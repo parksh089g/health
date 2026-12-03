@@ -76,11 +76,12 @@ export class PushTimer extends DurableObject<Env> {
       saveKeys: async (keys) => {
         sql.exec('INSERT OR REPLACE INTO push_keys (id, data) VALUES (1, ?)', JSON.stringify(keys))
       },
-      put: async (p) => {
-        sql.exec('INSERT OR REPLACE INTO pending (endpoint, data) VALUES (?, ?)', p.subscription.endpoint, JSON.stringify(p))
+      // endpoint 열에는 pushKey(종류와 푸시 주소)를 넣는다.
+      put: async (key, p) => {
+        sql.exec('INSERT OR REPLACE INTO pending (endpoint, data) VALUES (?, ?)', key, JSON.stringify(p))
       },
-      remove: async (endpoint) => {
-        sql.exec('DELETE FROM pending WHERE endpoint = ?', endpoint)
+      remove: async (key) => {
+        sql.exec('DELETE FROM pending WHERE endpoint = ?', key)
       },
       all: async () =>
         sql.exec<{ data: string }>('SELECT data FROM pending').toArray().map((r) => JSON.parse(r.data) as PendingPush),

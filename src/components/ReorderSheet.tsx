@@ -1,12 +1,24 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { supersetPositions } from '../lib/supersets'
-import { moveWorkoutExercise, type WorkoutItem } from '../lib/workouts'
+
+/** 순서 창의 한 줄 */
+export interface ReorderRow {
+  id: string
+  name: string
+  /** 이름 아래의 작은 글 */
+  detail: string
+  /** 슈퍼세트로 묶여 있는지 */
+  linked: boolean
+}
 
 interface ReorderSheetProps {
-  items: WorkoutItem[]
-  nameOf: (item: WorkoutItem) => string
+  rows: ReorderRow[]
+  /** 한 칸 위(-1)나 아래(1)로 옮긴다. 슈퍼세트 규칙은 부르는 쪽(카드의 화살표와 같은 함수)이 지킨다. */
+  onMove: (id: string, direction: -1 | 1) => unknown
   onClose: () => void
 }
+
+/** 화면이 다시 그려질 때까지 기다린다(옮긴 뒤의 자리로 다음 판단을 하려고). */
+const nextPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
 
 /** 끌던 손가락이 방향을 바꿔 되돌아갈 때, 이만큼(px)은 움직여야 반대로 옮긴다(슈퍼세트를 건너뛴 뒤 되튀지 않게). */
 const REVERSE_THRESHOLD = 36
@@ -16,11 +28,10 @@ const REVERSE_THRESHOLD = 36
  * 종목을 이름만 한 줄씩 보여 주고, 오른쪽 손잡이를 끌어 순서를 바꾼다.
  * 끄는 동안 이웃 종목의 가운데를 넘을 때마다 한 칸씩 옮긴다(카드의 화살표와 같은 규칙이라 슈퍼세트 묶음도 같이 지켜진다).
  */
-export function ReorderSheet({ items, nameOf, onClose }: ReorderSheetProps) {
+export function ReorderSheet({ rows: items, onMove, onClose }: ReorderSheetProps) {
   const rows = useRef(new Map<string, HTMLLIElement>())
   const [dragging, setDragging] = useState<string | null>(null)
   const drag = useRef<{ id: string; busy: boolean; lastDir: -1 | 1 | 0; lastY: number } | null>(null)
-  const positions = supersetPositions(items.map((item) => item.we))
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -30,13 +41,15 @@ export function ReorderSheet({ items, nameOf, onClose }: ReorderSheetProps) {
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const order = items.map((item) => item.we.id)
+  const order = items.map((item) => item.id)
 
   const step = (direction: -1 | 1, y: number) => {
     const d = drag.current
     if (!d || d.busy) return
     d.busy = true
-    void moveWorkoutExercise(d.id, direction).finally(() => {
+    void Promise.resolve(onMove(d.id, direction))
+      .then(nextPaint)
+      .finally(() => {
       d.busy = false
       d.lastDir = direction
       d.lastY = y
@@ -85,10 +98,7 @@ export function ReorderSheet({ items, nameOf, onClose }: ReorderSheetProps) {
 
         <ul className="-mx-1 mt-3 min-h-0 flex-1 overflow-y-auto px-1" aria-label="종목 순서">
           {items.map((item, index) => {
-            const id = item.we.id
-            const name = nameOf(item)
-            const linked = positions[index] !== 'none'
-            const done = item.sets.filter((s) => s.isDone).length
+            const { id, name, linked } = item
             return (
               <li
                 key={id}
@@ -105,7 +115,7 @@ export function ReorderSheet({ items, nameOf, onClose }: ReorderSheetProps) {
                   <span className="block truncate font-semibold text-ink">{name}</span>
                   <span className="block text-sm text-muted">
                     {linked ? '슈퍼세트 · ' : ''}
-                    {item.sets.length}세트{done > 0 ? ` 중 ${done}개 완료` : ''}
+                    {item.detail}
                   </span>
                 </span>
                 <button
@@ -119,7 +129,7 @@ export function ReorderSheet({ items, nameOf, onClose }: ReorderSheetProps) {
                     // 키보드로도 옮길 수 있게: 위아래 화살표
                     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                       e.preventDefault()
-                      void moveWorkoutExercise(id, e.key === 'ArrowUp' ? -1 : 1)
+                      void onMove(id, e.key === 'ArrowUp' ? -1 : 1)
                     }
                   }}
                   className="flex h-14 w-12 shrink-0 cursor-grab touch-none items-center justify-center text-muted active:text-accent"

@@ -144,7 +144,7 @@ export async function run(phone) {
   await reps3.pressSequentially('4a.5')
   check((await reps3.inputValue()) === '45', `횟수 칸은 숫자만 (${await reps3.inputValue()})`)
   await reps3.fill('4')
-  await reps3.press('Enter')
+  await reps3.blur()
   await fill(squat.getByLabel('3세트 무게', { exact: true }), '65')
   // 3세트는 완료 체크를 하지 않고 둔다.
 

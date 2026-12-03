@@ -15,6 +15,13 @@ interface NumberFieldProps {
   maxDigits?: number
   /** 칸을 떠날 때 값이 바뀌었으면, 칸에 들어왔을 때의 값과 떠날 때의 값으로 한 번 부른다. */
   onCommit?: (from: number | null, to: number | null) => void
+  /**
+   * 키보드의 Enter(다음/완료)를 눌렀을 때. 주면 칸을 떠나는 일은 이 함수가 맡는다(다음 칸으로 옮기거나 세트 완료).
+   * 주지 않으면 칸을 떠나 키보드를 내린다.
+   */
+  onEnter?: () => void
+  /** 키보드의 Enter 자리에 보일 글자. 다음 칸이 있으면 'next' */
+  enterHint?: 'next' | 'done'
 }
 
 const DEFAULT_MAX_DIGITS = 3
@@ -43,6 +50,8 @@ export function NumberField({
   placeholder = '0',
   maxDigits = DEFAULT_MAX_DIGITS,
   onCommit,
+  onEnter,
+  enterHint = 'done',
 }: NumberFieldProps) {
   const [draft, setDraft] = useState<string | null>(null)
   // 칸에 들어왔을 때의 값. 떠날 때 바뀌었는지 보려고 둔다.
@@ -65,7 +74,7 @@ export function NumberField({
         ref={inputRef}
         type="text"
         inputMode={decimal ? 'decimal' : 'numeric'}
-        enterKeyHint="done"
+        enterKeyHint={enterHint}
         autoComplete="off"
         aria-label={ariaLabel}
         placeholder={placeholder}
@@ -84,7 +93,10 @@ export function NumberField({
         }}
         onChange={(e) => handleChange(e.currentTarget.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur()
+          if (e.key !== 'Enter') return
+          e.preventDefault()
+          if (onEnter) onEnter()
+          else e.currentTarget.blur()
         }}
         className="w-full min-w-0 bg-transparent text-right text-lg font-semibold max-[340px]:text-base tabular-nums text-ink outline-none placeholder:text-muted/60"
       />
