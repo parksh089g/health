@@ -22,6 +22,7 @@ import * as aiSwap from './ai-swap.js'
 import * as ask from './ask.js'
 import * as assistedMachines from './assisted-machines.js'
 import * as pastWorkout from './past-workout.js'
+import * as restPush from './rest-push.js'
 import * as bodyBackup from './body-backup.js'
 import * as cardioStopwatch from './cardio-stopwatch.js'
 import * as convenience from './convenience.js'
@@ -56,6 +57,7 @@ const SCENARIOS = {
   'past-workout': pastWorkout,
   ask,
   convenience,
+  'rest-push': restPush,
 }
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))

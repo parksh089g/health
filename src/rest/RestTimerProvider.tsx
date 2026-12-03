@@ -9,6 +9,7 @@ import {
   startRest,
   type RestTimer,
 } from '../lib/rest'
+import { cancelRestPush, getPushSubscription, scheduleRestPush, type SavedSubscription } from '../lib/push'
 import { DEFAULT_REST_SECONDS, SETTING_KEYS, getRestSeconds, isRestSeconds, setSetting } from '../lib/settings'
 import { alertRestOver, releaseAudio, unlockAudio } from './alert'
 import { RestTimerContext, type RestTimerValue } from './context'
@@ -42,6 +43,7 @@ export function RestTimerProvider({ children }: { children: ReactNode }) {
   const [now, setNow] = useState(() => Date.now())
   const alertedFor = useRef<number | null>(null)
   const restSeconds = useLiveQuery(getRestSeconds) ?? DEFAULT_REST_SECONDS
+  const pushSub = useLiveQuery(getPushSubscription) ?? null
 
   useEffect(() => {
     saveTimer(timer)
@@ -95,6 +97,11 @@ export function RestTimerProvider({ children }: { children: ReactNode }) {
     }
   }, [running])
 
+  // 휴식 끝 푸시 알림: 쉬는 중에 앱이 화면 뒤로 가면 끝나는 시각을 서버에 맡기고, 다시 앞으로 오면 거둔다.
+  // 앞에 있을 때는 앱 안에서 알리므로 맡기지 않는다(알림이 두 번 오지 않게).
+  const endsAt = running ? timer.endsAt : null
+  usePushHandoff(pushSub, endsAt)
+
   const start = useCallback(
     (seconds?: number | null) => {
       unlockAudio()
@@ -142,4 +149,37 @@ export function RestTimerProvider({ children }: { children: ReactNode }) {
   }, [timer, now, restSeconds, start, changeDuration, adjust, stop])
 
   return <RestTimerContext.Provider value={value}>{children}</RestTimerContext.Provider>
+}
+
+/** 이 시간(ms)보다 적게 남았으면 맡기지 않는다(요청이 닿기 전에 끝난다). */
+const MIN_HANDOFF_MS = 2000
+
+function usePushHandoff(sub: SavedSubscription | null, endsAt: number | null): void {
+  const handedOff = useRef<SavedSubscription | null>(null)
+  useEffect(() => {
+    if (!sub || endsAt === null) return
+    const sync = () => {
+      if (document.visibilityState === 'hidden') {
+        if (endsAt - Date.now() < MIN_HANDOFF_MS) return
+        scheduleRestPush(sub, endsAt, '다음 세트를 시작하세요')
+        handedOff.current = sub
+      } else if (handedOff.current) {
+        cancelRestPush(handedOff.current)
+        handedOff.current = null
+      }
+    }
+    // 이미 뒤에 있는 채로 휴식 시간이 바뀌는 일은 없지만, 처음 붙을 때 상태를 한 번 맞춘다.
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    window.addEventListener('pagehide', sync)
+    return () => {
+      document.removeEventListener('visibilitychange', sync)
+      window.removeEventListener('pagehide', sync)
+      // 휴식이 끝나거나 바뀌었는데 맡겨 둔 것이 있으면 거둔다(앞에 돌아온 뒤 건너뛰기 등).
+      if (handedOff.current && document.visibilityState === 'visible') {
+        cancelRestPush(handedOff.current)
+        handedOff.current = null
+      }
+    }
+  }, [sub, endsAt])
 }

@@ -31,6 +31,8 @@ export const SETTING_KEYS = {
   syncCode: 'syncCode',
   /** 클라우드 백업의 진행 상태(마지막으로 올린 때, 서버의 버전 등). 이 폰에만 둔다. (5단계) */
   syncState: 'syncState',
+  /** 휴식 끝 푸시 알림의 구독(브라우저가 준 푸시 주소와 키). 없으면 꺼짐. 이 폰에만 둔다. */
+  pushSubscription: 'pushSubscription',
 } as const
 
 /** 이 폰에만 두고 백업 파일에는 넣지 않는 설정. 복원해도 이 폰의 값이 그대로 남는다. */
@@ -39,6 +41,7 @@ export const DEVICE_ONLY_SETTING_KEYS: readonly string[] = [
   SETTING_KEYS.aiUsage,
   SETTING_KEYS.syncCode,
   SETTING_KEYS.syncState,
+  SETTING_KEYS.pushSubscription,
 ]
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {

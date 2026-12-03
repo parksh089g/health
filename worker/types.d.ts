@@ -25,6 +25,9 @@ interface DurableObjectStorage {
   transactionSync<T>(callback: () => T): T
   /** 이 객체의 저장소(SQL 표 포함)를 통째로 지운다. */
   deleteAll(): Promise<void>
+  /** 그 시각(ms)에 alarm()을 부르게 한다. 이미 있던 알람은 바뀐다. */
+  setAlarm(scheduledTime: number): Promise<void>
+  deleteAlarm(): Promise<void>
 }
 
 interface DurableObjectId {
@@ -53,5 +56,6 @@ declare module 'cloudflare:workers' {
     protected readonly env: Env
     constructor(ctx: DurableObjectState, env: Env)
     fetch?(request: Request): Response | Promise<Response>
+    alarm?(): void | Promise<void>
   }
 }

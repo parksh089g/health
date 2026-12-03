@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import { AiSettings } from '../components/AiSettings'
 import { PlateSettings } from '../components/PlateSettings'
+import { RestPushSettings } from '../components/RestPushSettings'
 import { SyncSettings } from '../components/SyncSettings'
 import { WeeklyGoalSettings } from '../components/WeeklyGoalSettings'
 import { NumberField } from '../components/NumberField'
@@ -151,6 +152,7 @@ export default function Settings() {
           ))}
         </div>
         {restSeconds !== undefined && <RestDirectInput seconds={restSeconds} />}
+        <RestPushSettings />
       </section>
 
       <section className="mt-4 rounded-2xl border border-line bg-surface p-4" aria-label="다음 무게 추천">

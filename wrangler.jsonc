@@ -16,11 +16,18 @@
     // 백업 보관함의 이름. 복구 코드를 잃어버렸으면 이 값을 바꿔 배포해서 빈 보관함에서 새로 시작한다(README의 클라우드 백업).
     "VAULT_NAME": "main"
   },
-  // 클라우드 백업을 담는 Durable Object. 대시보드에서 따로 만들 것은 없다.
+  // 클라우드 백업을 담는 Durable Object(Vault)와, 휴식 끝 알림을 맡아 두었다가 보내는 Durable Object(PushTimer).
+  // 대시보드에서 따로 만들 것은 없다.
   "durable_objects": {
-    "bindings": [{ "name": "VAULT", "class_name": "Vault" }]
+    "bindings": [
+      { "name": "VAULT", "class_name": "Vault" },
+      { "name": "PUSH", "class_name": "PushTimer" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Vault"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Vault"] },
+    { "tag": "v2", "new_sqlite_classes": ["PushTimer"] }
+  ],
   // PR 브랜치의 미리보기 빌드(`npx wrangler preview`)가 쓰는 설정. 위의 vars와 바인딩은 미리보기로 넘어오지 않아서 다시 적는다.
   // 미리보기마다 빈 보관함이 따로 생기므로 실제 백업은 건드리지 않는다.
   "previews": {
@@ -28,7 +35,10 @@
       "VAULT_NAME": "main"
     },
     "durable_objects": {
-      "bindings": [{ "name": "VAULT", "class_name": "Vault" }]
+      "bindings": [
+        { "name": "VAULT", "class_name": "Vault" },
+        { "name": "PUSH", "class_name": "PushTimer" }
+      ]
     }
   }
 }
